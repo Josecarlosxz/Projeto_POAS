@@ -40,15 +40,17 @@
 
             </nav>
 
-            <div id="barra-pesquisa" class="search-container">
-                    <input 
-                        type="text"
+            <div id="barra-pesquisa">
+                    <input
+                        type="search"
                         id="campo-pesquisa"
                         placeholder="Buscar noticias..."
+                        pattern=".*\S.*"
+                        required
                     >
 
-                    <button id="btn-pesquisa">
-                        <i class="fa-solid fa-magnifying-glass"></i>
+                    <button id="btn-pesquisa" type="button">
+                        <span>Pesquisar</span>
                     </button>
 
             </div>
