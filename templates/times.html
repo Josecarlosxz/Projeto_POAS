@@ -4,18 +4,24 @@
 
 <h1>⚽ Escolha seus times favoritos</h1>
 
-<input
-    type="text"
-    id="pesquisa"
-    placeholder="Pesquisar time..."
->
+<div class="barra-pesquisa">
+    <input
+        type="text"
+        id="pesquisa"
+        placeholder="Pesquisar time..."
+        autocomplete="off"
+    >
+    <button type="button" id="botao-busca" class="botao-lupa" aria-label="Pesquisar">🔍</button>
+</div>
 
-<div id="lista-times">
-
+<div id="area-times">
+    <div id="secao-busca" class="secao-times"></div>
+    <div id="secao-favoritos" class="secao-times"></div>
+    <div id="secao-populares" class="secao-times"></div>
 </div>
 
 <script>
-    const    USUARIO_LOGADO = {{ "true" if nome else "false" }};
+    const USUARIO_LOGADO = {{ "true" if nome else "false" }};
 </script>
 <script src="/static/js/times.js"></script>
 

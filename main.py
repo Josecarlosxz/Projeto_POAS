@@ -5,8 +5,6 @@ from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from acesso_dados.database import create_db
-
 from apresentacao import (
     paginas_router,
     auth_router,
@@ -20,7 +18,6 @@ from apresentacao import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    create_db()
     yield
 
 app = FastAPI(lifespan=lifespan)

@@ -76,3 +76,75 @@ Etapa 14(07/11 - 30/11)
 - Otimização do desempenho;
 - Revisão e organização do código-fonte;
 - Preparação e apresentação da versão final do sistema.
+
+---
+
+## Tecnologias da implementação atual
+
+Apesar do planejamento inicial prever Next.js, a versão atual do projeto foi implementada com:
+
+- **Backend:** Python + [FastAPI](https://fastapi.tiangolo.com/) (servidor ASGI com Uvicorn)
+- **Banco de dados:** SQLite (arquivo `database.db`) com SQLModel e migrações via Alembic
+- **Frontend:** templates Jinja2 (`templates/`) + JavaScript e CSS puros (`static/`)
+- **Autenticação:** JWT (python-jose) e hash de senha (passlib/bcrypt)
+- **APIs externas:** NewsAPI (notícias), YouTube Data API (vídeos) e TheSportsDB (times/campeonatos)
+
+## Como rodar o projeto
+
+### Pré-requisitos
+
+- [Python](https://www.python.org/downloads/) 3.10 ou superior
+- `pip` e `venv` (já vêm com o Python)
+- Conexão com a internet (as notícias, vídeos e times vêm de APIs externas)
+
+### 1. Clonar o repositório
+
+```bash
+git clone https://github.com/<usuario>/Projeto_POAS.git
+cd Projeto_POAS
+```
+
+### 2. Criar e ativar o ambiente virtual
+
+**Windows (PowerShell):**
+
+```powershell
+python -m venv venv
+venv\Scripts\Activate.ps1
+```
+
+**Windows (CMD):**
+
+```cmd
+python -m venv venv
+venv\Scripts\activate.bat
+```
+
+**Linux / macOS:**
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+```
+
+### 3. Instalar as dependências
+
+O arquivo de dependências se chama `requeriments.txt` (com esse nome mesmo):
+
+```bash
+pip install -r requeriments.txt
+```
+
+### 4. Configurar as chaves de API
+
+As chaves ficam no arquivo `config.py`:
+
+| Variável | Para que serve | Onde obter |
+| --- | --- | --- |
+| `API_KEY` | Notícias (NewsAPI) | https://newsapi.org/register |
+| `YOUTUBE_API_KEY` | Vídeos (YouTube Data API v3) | https://console.cloud.google.com/apis/credentials |
+| `SECRET_KEY` | Assinatura dos tokens JWT | Qualquer string longa e aleatória |
+
+Substitua os valores de exemplo pelas suas próprias chaves. Sem chaves válidas o site abre normalmente, mas as seções de notícias e vídeos não carregam conteúdo. A API de times e campeonatos (TheSportsDB) não precisa de chave.
+
+> **Atenção:** não envie chaves reais para o
