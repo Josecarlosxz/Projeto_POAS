@@ -254,5 +254,33 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 </script>
 
+<script>
+(function () {
+    const btn = document.getElementById("btn-usuario");
+    const menu = document.getElementById("dropdown-usuario");
+    if (!btn || !menu) return; // visitante não logado não tem esse menu
+
+    function abrir(abrirMenu) {
+        menu.classList.toggle("hidden", !abrirMenu);
+        btn.setAttribute("aria-expanded", String(abrirMenu));
+    }
+
+    btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        abrir(menu.classList.contains("hidden"));
+    });
+
+    // clicar fora fecha
+    document.addEventListener("click", function (e) {
+        if (!menu.contains(e.target)) abrir(false);
+    });
+
+    // Esc fecha
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") abrir(false);
+    });
+})();
+</script>
+
 </body>
 </html>
