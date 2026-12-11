@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api.js";
+import { useAuth } from "../AuthContext.jsx";
 import CriarCampeonatoModal from "../campeonato/CriarCampeonatoModal.jsx";
 
 export default function CampeonatosPage() {
   const navigate = useNavigate();
+  const { usuario } = useAuth();
   const [campeonatos, setCampeonatos] = useState(null);
   const [erro, setErro] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
@@ -26,7 +28,7 @@ export default function CampeonatosPage() {
     <>
       <div className="campeonatos-header">
         <h1>🏆 Campeonatos</h1>
-        <button className="btn-criar-campeonato" onClick={() => setModalAberto(true)}>
+        <button className="btn-criar-campeonato" onClick={() => (usuario ? setModalAberto(true) : navigate("/login"))}>
           <i className="fa-solid fa-plus"></i> Criar Campeonato
         </button>
       </div>

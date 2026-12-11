@@ -35,14 +35,8 @@ export function AuthProvider({ children }) {
   }
 
   async function cadastrar(nome, email, senha) {
-    // /api/cadastro responde com um redirect 303; não precisamos segui-lo.
-    const resposta = await fetch("/api/cadastro", {
-      method: "POST",
-      redirect: "manual",
-      body: new URLSearchParams({ nome, email, senha }),
-    });
-    if (resposta.status === 400) throw new Error("Este email já está cadastrado!");
-    if (resposta.type !== "opaqueredirect" && !resposta.ok) throw new Error("Erro ao cadastrar. Tente novamente.");
+    // /api/cadastro responde 201 com JSON; erros (ex.: e-mail repetido) vêm em "detail".
+    await api("/api/cadastro", { method: "POST", form: { nome, email, senha } }, "Erro ao cadastrar. Tente novamente.");
   }
 
   function logout() {

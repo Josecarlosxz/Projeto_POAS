@@ -7,6 +7,7 @@ from sqlmodel import Session
 from acesso_dados.campeonato_repository import (
     salvar_campeonato,
     listar_campeonatos as listar_campeonatos_repo,
+    listar_campeonatos_do_criador as listar_campeonatos_do_criador_repo,
     obter_campeonato_por_id,
 )
 from dados.models import Campeonato
@@ -192,6 +193,21 @@ def criar_campeonato(
         "times": lista_times,
         "configuracao": dados_configuracao,
     }
+
+
+def _serializar_resumo(c: Campeonato) -> dict:
+    return {
+        "id": c.id,
+        "nome": c.nome,
+        "esporte": c.esporte,
+        "quantidade_times": c.quantidade_times,
+        "times": json.loads(c.times),
+        "configuracao": json.loads(c.configuracao) if c.configuracao else {},
+    }
+
+
+def listar_campeonatos_do_usuario(session: Session, usuario_id: int):
+    return [_serializar_resumo(c) for c in listar_campeonatos_do_criador_repo(session, usuario_id)]
 
 
 def listar_campeonatos(session: Session):

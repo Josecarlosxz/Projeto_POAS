@@ -1,7 +1,7 @@
 from typing import Optional
 
 import bcrypt
-from fastapi import Depends, status, Cookie, HTTPException
+from fastapi import Depends, status, HTTPException
 from jose import jwt, JWTError
 from sqlmodel import Session
 from datetime import datetime, timezone, timedelta
@@ -10,17 +10,6 @@ from config import SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES, oauth2_sc
 from acesso_dados.database import get_session
 from acesso_dados.usuario_repository import buscar_usuario_por_email
 from dados.models import Usuario
-
-
-# --- SISTEMA DE VERIFICAÇÃO DE SESSÃO (cookie) ---
-
-def obter_usuario_logado(
-    session: Session = Depends(get_session),
-    usuario_email: Optional[str] = Cookie(None)
-) -> Optional[Usuario]:
-    if not usuario_email:
-        return None
-    return buscar_usuario_por_email(session, usuario_email)
 
 
 # --- JWT helpers ---
@@ -45,7 +34,11 @@ def get_current_user(
         if not email:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido")
     except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido ou expirado",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     usuario = buscar_usuario_por_email(session, email)
     if not usuario:

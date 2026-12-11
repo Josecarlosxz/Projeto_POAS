@@ -147,4 +147,18 @@ As chaves ficam no arquivo `config.py`:
 
 Substitua os valores de exemplo pelas suas próprias chaves. Sem chaves válidas o site abre normalmente, mas as seções de notícias e vídeos não carregam conteúdo. A API de times e campeonatos (TheSportsDB) não precisa de chave.
 
-> **Atenção:** não envie chaves reais para o
+> **Atenção:** não envie chaves reais para o sistema
+
+### Como rodar
+
+```bash
+pip install -r requirements.txt
+alembic upgrade head                 # cria o banco (database.db) pelas migrações
+cd frontend && npm install && npm run build && cd .. # Prepara o frontend para o servidor poder mostrá-lo
+uvicorn main:app --reload            # http://localhost:8000
+```
+
+Variáveis de ambiente opcionais: `IFSCORE_SECRET_KEY` (chave do JWT), `NEWS_API_KEY`, `YOUTUBE_API_KEY`.
+
+Autenticação: `POST /api/login` devolve um JWT; envie `Authorization: Bearer <token>` nas rotas protegidas
+(`/api/me`, `/api/me/campeonatos` e as rotas de escrita de campeonatos).

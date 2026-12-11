@@ -22,6 +22,7 @@ export async function api(url, { json, form, headers = {}, ...opcoes } = {}, men
   if (!resposta.ok) {
     const erro = await resposta.json().catch(() => null);
     const detalhe = typeof erro?.detail === "string" ? erro.detail : null;
+    if (resposta.status === 401 && getToken() === null) throw new Error("Faça login para continuar.");
     throw new Error(detalhe || mensagemPadrao);
   }
   return resposta.json().catch(() => null);

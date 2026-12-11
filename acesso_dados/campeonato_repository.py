@@ -18,3 +18,12 @@ def listar_campeonatos(session: Session) -> list[Campeonato]:
 
 def obter_campeonato_por_id(session: Session, campeonato_id: int) -> Optional[Campeonato]:
     return session.get(Campeonato, campeonato_id)
+
+
+def listar_campeonatos_do_criador(session: Session, criador_id: int) -> list[Campeonato]:
+    statement = (
+        select(Campeonato)
+        .where(Campeonato.criador_id == criador_id)
+        .order_by(Campeonato.id.desc())
+    )
+    return session.exec(statement).all()

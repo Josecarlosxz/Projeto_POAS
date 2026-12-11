@@ -1,13 +1,12 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-import traceback
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from apresentacao import (
-    paginas_router,
     auth_router,
     noticias_router,
     videos_router,
@@ -16,28 +15,28 @@ from apresentacao import (
     simulador_router,
 )
 
-# Build do React (cd frontend && npm run build). Se existir, o FastAPI passa a servir o SPA.
+logger = logging.getLogger("ifscore")
+
+# Build do React (cd frontend && npm run build). O FastAPI serve o SPA a partir dele.
 FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
-USAR_REACT = (FRONTEND_DIST / "index.html").exists()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # O schema do banco é criado/atualizado só pelo Alembic: `alembic upgrade head`.
     yield
+
 
 app = FastAPI(lifespan=lifespan)
 
-# A pasta static só é necessária para a versão antiga (templates Jinja); o React não usa.
-if Path("static").is_dir():
-    app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.exception_handler(Exception)
-async def validation_exception_handler(request: Request, exc: Exception):
-    return PlainTextResponse(str(traceback.format_exc()), status_code=500)
+async def erro_inesperado(request: Request, exc: Exception):
+    """Erro 500: o traceback vai para o log do servidor; o cliente recebe só uma mensagem genérica."""
+    logger.exception("Erro não tratado em %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Erro interno do servidor. Tente novamente mais tarde."})
 
-# As páginas Jinja só entram quando NÃO há build do React (assim "/" é do React).
-if not USAR_REACT:
-    app.include_router(paginas_router.router)
+
 app.include_router(auth_router.router)
 app.include_router(noticias_router.router)
 app.include_router(videos_router.router)
@@ -45,7 +44,7 @@ app.include_router(times_router.router)
 app.include_router(campeonatos_router.router)
 app.include_router(simulador_router.router)
 
-if USAR_REACT:
+if (FRONTEND_DIST / "index.html").exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="react-assets")
 
     # Fallback do SPA: qualquer rota que não seja /api devolve o index.html (React Router cuida do resto).

@@ -3,8 +3,22 @@ import random
 from typing import List, Optional, Dict
 
 from fastapi import HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session
 
+from acesso_dados.campeonato_repository import obter_campeonato_por_id
+from acesso_dados.partida_repository import (
+    adicionar,
+    adicionar_varios,
+    buscar_luta_titulo_pendente,
+    confirmar,
+    listar_cards_do_campeonato,
+    listar_lutas_do_card,
+    listar_partidas as listar_partidas_repo,
+    obter_card,
+    obter_partida,
+    recarregar,
+    remover,
+)
 from dados.models import Campeonato, Partida, Card
 from negocio import nfl_service
 
@@ -381,7 +395,7 @@ def gerar_partidas(session: Session, campeonato_id: int) -> List[dict]:
     configuração do campeonato. Qualquer partida já existente é apagada e
     recriada do zero (incluindo playoffs).
     """
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     if not campeonato:
         return []
 
@@ -397,12 +411,10 @@ def gerar_partidas(session: Session, campeonato_id: int) -> List[dict]:
             detail="No UFC as lutas são marcadas manualmente, uma a uma, dentro de cada categoria"
         )
 
-    partidas_antigas = session.exec(
-        select(Partida).where(Partida.campeonato_id == campeonato_id)
-    ).all()
+    partidas_antigas = listar_partidas_repo(session, campeonato_id)
     for partida in partidas_antigas:
-        session.delete(partida)
-    session.commit()
+        remover(session, partida)
+    confirmar(session)
 
     novas_partidas: List[Partida] = []
 
@@ -442,26 +454,22 @@ def gerar_partidas(session: Session, campeonato_id: int) -> List[dict]:
         if "seeds" in configuracao:  # seeds dos playoffs antigos não valem mais
             configuracao.pop("seeds")
             campeonato.configuracao = json.dumps(configuracao)
-            session.add(campeonato)
+            adicionar(session, campeonato)
 
     else:
         # demais esportes (ex.: "Outro"): todos contra todos, ida e volta
         novas_partidas = _gerar_partidas_rodada_unica_ou_dupla(times, campeonato_id, True)
 
-    session.add_all(novas_partidas)
-    session.commit()
+    adicionar_varios(session, novas_partidas)
+    confirmar(session)
     for partida in novas_partidas:
-        session.refresh(partida)
+        recarregar(session, partida)
 
     return [_serializar_partida(p) for p in novas_partidas]
 
 
 def listar_partidas(session: Session, campeonato_id: int) -> List[dict]:
-    partidas = session.exec(
-        select(Partida)
-        .where(Partida.campeonato_id == campeonato_id)
-        .order_by(Partida.rodada, Partida.id)
-    ).all()
+    partidas = listar_partidas_repo(session, campeonato_id, ordenar=True)
     return [_serializar_partida(p) for p in partidas]
 
 
@@ -472,11 +480,11 @@ def atualizar_resultado(
     gols_visitante: int,
     vencedor_penaltis: Optional[str] = None,
 ) -> Optional[dict]:
-    partida = session.get(Partida, partida_id)
+    partida = obter_partida(session, partida_id)
     if not partida:
         return None
 
-    campeonato = session.get(Campeonato, partida.campeonato_id)
+    campeonato = obter_campeonato_por_id(session, partida.campeonato_id)
     if campeonato and campeonato.esporte == "Basquete" and gols_casa == gols_visitante:
         raise HTTPException(status_code=400, detail="Basquete não permite empate — o placar não pode terminar igual")
     if campeonato and campeonato.esporte == "NFL" and partida.fase == "playoffs" and gols_casa == gols_visitante:
@@ -491,9 +499,9 @@ def atualizar_resultado(
     if vencedor_penaltis:
         partida.vencedor_penaltis = vencedor_penaltis
 
-    session.add(partida)
-    session.commit()
-    session.refresh(partida)
+    adicionar(session, partida)
+    confirmar(session)
+    recarregar(session, partida)
 
     return _serializar_partida(partida)
 
@@ -509,7 +517,7 @@ def atualizar_resultado_luta(
     UFC: registra o resultado de uma luta. Ou tem vencedor + método (KO/TKO/SUB/DEC/DQ),
     ou termina sem vencedor (EMPATE ou NC - sem resultado).
     """
-    partida = session.get(Partida, partida_id)
+    partida = obter_partida(session, partida_id)
     if not partida:
         return None
 
@@ -530,9 +538,9 @@ def atualizar_resultado_luta(
     partida.metodo_vitoria = metodo
     partida.finalizada = True
 
-    session.add(partida)
-    session.commit()
-    session.refresh(partida)
+    adicionar(session, partida)
+    confirmar(session)
+    recarregar(session, partida)
 
     return _serializar_partida(partida)
 
@@ -547,7 +555,7 @@ def _cards_fechados(campeonato: Campeonato) -> List[int]:
 
 
 def _obter_campeonato_ufc(session: Session, campeonato_id: int) -> Campeonato:
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     if not campeonato:
         raise HTTPException(status_code=404, detail="Campeonato não encontrado")
     if campeonato.esporte != "UFC":
@@ -558,9 +566,7 @@ def _obter_campeonato_ufc(session: Session, campeonato_id: int) -> Campeonato:
 def listar_cards(session: Session, campeonato_id: int) -> List[dict]:
     campeonato = _obter_campeonato_ufc(session, campeonato_id)
     fechados = _cards_fechados(campeonato)
-    cards = session.exec(
-        select(Card).where(Card.campeonato_id == campeonato_id).order_by(Card.id)
-    ).all()
+    cards = listar_cards_do_campeonato(session, campeonato_id)
     return [_serializar_card(c, c.id in fechados) for c in cards]
 
 
@@ -572,25 +578,25 @@ def criar_card(session: Session, campeonato_id: int, nome: str) -> dict:
     if not nome:
         raise HTTPException(status_code=400, detail="Dê um nome ao card")
 
-    existentes = session.exec(select(Card).where(Card.campeonato_id == campeonato_id)).all()
+    existentes = listar_cards_do_campeonato(session, campeonato_id)
     if any(c.nome.lower() == nome.lower() for c in existentes):
         raise HTTPException(status_code=400, detail=f"Já existe um card chamado '{nome}' nesse campeonato")
 
     card = Card(campeonato_id=campeonato_id, nome=nome)
-    session.add(card)
-    session.commit()
-    session.refresh(card)
+    adicionar(session, card)
+    confirmar(session)
+    recarregar(session, card)
     return _serializar_card(card)
 
 
 def remover_card(session: Session, card_id: int) -> dict:
     """UFC: remove o card e as lutas pendentes dele (só se nenhuma luta do card tiver resultado)."""
-    card = session.get(Card, card_id)
+    card = obter_card(session, card_id)
     if not card:
         raise HTTPException(status_code=404, detail="Card não encontrado")
     campeonato = _obter_campeonato_ufc(session, card.campeonato_id)
 
-    lutas = session.exec(select(Partida).where(Partida.card_id == card_id)).all()
+    lutas = listar_lutas_do_card(session, card_id)
     if any(l.finalizada for l in lutas):
         raise HTTPException(status_code=400, detail="Não é possível remover um card que já tem lutas com resultado")
 
@@ -599,23 +605,23 @@ def remover_card(session: Session, card_id: int) -> dict:
     if card_id in configuracao.get("cards_fechados", []):
         configuracao["cards_fechados"].remove(card_id)
         campeonato.configuracao = json.dumps(configuracao)
-        session.add(campeonato)
+        adicionar(session, campeonato)
 
     for luta in lutas:
-        session.delete(luta)
-    session.delete(card)
-    session.commit()
+        remover(session, luta)
+    remover(session, card)
+    confirmar(session)
     return {"removido": True}
 
 
 def fechar_card(session: Session, card_id: int) -> dict:
     """UFC: fecha o card. Depois de fechado não dá mais pra adicionar lutas (os resultados ainda podem ser lançados)."""
-    card = session.get(Card, card_id)
+    card = obter_card(session, card_id)
     if not card:
         raise HTTPException(status_code=404, detail="Card não encontrado")
     campeonato = _obter_campeonato_ufc(session, card.campeonato_id)
 
-    lutas = session.exec(select(Partida).where(Partida.card_id == card_id)).all()
+    lutas = listar_lutas_do_card(session, card_id)
     if not lutas:
         raise HTTPException(status_code=400, detail="Adicione ao menos uma luta antes de fechar o card")
 
@@ -624,8 +630,8 @@ def fechar_card(session: Session, card_id: int) -> dict:
     if card_id not in fechados:
         fechados.append(card_id)
         campeonato.configuracao = json.dumps(configuracao)
-        session.add(campeonato)
-        session.commit()
+        adicionar(session, campeonato)
+        confirmar(session)
 
     return _serializar_card(card, True)
 
@@ -639,7 +645,7 @@ def criar_luta(
     titulo: bool = False,
 ) -> dict:
     """UFC: adiciona uma luta (normal ou pelo cinturão) a um card, escolhendo os dois lutadores."""
-    card = session.get(Card, card_id)
+    card = obter_card(session, card_id)
     if not card:
         raise HTTPException(status_code=404, detail="Card não encontrado")
     campeonato = _obter_campeonato_ufc(session, card.campeonato_id)
@@ -662,21 +668,14 @@ def criar_luta(
         raise HTTPException(status_code=400, detail="Os dois lutadores precisam pertencer à categoria escolhida")
 
     # um lutador não luta duas vezes no mesmo card
-    lutas_do_card = session.exec(select(Partida).where(Partida.card_id == card_id)).all()
+    lutas_do_card = listar_lutas_do_card(session, card_id)
     ocupados = {l.time_casa for l in lutas_do_card} | {l.time_visitante for l in lutas_do_card}
     for lutador in (lutador_casa, lutador_visitante):
         if lutador in ocupados:
             raise HTTPException(status_code=400, detail=f"{lutador} já tem luta nesse card")
 
     if titulo:
-        luta_titulo_pendente = session.exec(
-            select(Partida).where(
-                Partida.campeonato_id == campeonato_id,
-                Partida.categoria == categoria,
-                Partida.fase == "titulo",
-                Partida.finalizada == False,  # noqa: E712
-            )
-        ).first()
+        luta_titulo_pendente = buscar_luta_titulo_pendente(session, campeonato_id, categoria)
         if luta_titulo_pendente:
             raise HTTPException(
                 status_code=400,
@@ -692,27 +691,27 @@ def criar_luta(
         etapa="Luta pelo Cinturão" if titulo else None,
         card_id=card.id,
     )
-    session.add(nova_luta)
-    session.commit()
-    session.refresh(nova_luta)
+    adicionar(session, nova_luta)
+    confirmar(session)
+    recarregar(session, nova_luta)
 
     return _serializar_partida(nova_luta)
 
 
 def remover_luta(session: Session, partida_id: int) -> dict:
     """UFC: desfaz uma luta marcada por engano (só enquanto ainda não tem resultado)."""
-    partida = session.get(Partida, partida_id)
+    partida = obter_partida(session, partida_id)
     if not partida:
         raise HTTPException(status_code=404, detail="Luta não encontrada")
 
-    campeonato = session.get(Campeonato, partida.campeonato_id)
+    campeonato = obter_campeonato_por_id(session, partida.campeonato_id)
     if not campeonato or campeonato.esporte != "UFC":
         raise HTTPException(status_code=400, detail="Só é possível remover lutas de campeonatos de UFC")
     if partida.finalizada:
         raise HTTPException(status_code=400, detail="Não é possível remover uma luta que já tem resultado")
 
-    session.delete(partida)
-    session.commit()
+    remover(session, partida)
+    confirmar(session)
     return {"removida": True}
 
 
@@ -768,7 +767,7 @@ def _montar_ranking(tabela: List[dict], campeao: Optional[str], ex_campeao: Opti
 # ----------------------------------------------------------------------
 
 def calcular_classificacao(session: Session, campeonato_id: int) -> dict:
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     if not campeonato:
         return {"formato": "pontos_corridos", "classificacao": []}
 
@@ -779,9 +778,7 @@ def calcular_classificacao(session: Session, campeonato_id: int) -> dict:
         formato = configuracao.get("formato", "pontos_corridos")
 
         if formato == "grupos_playoffs":
-            partidas_grupos = session.exec(
-                select(Partida).where(Partida.campeonato_id == campeonato_id, Partida.fase == "grupos")
-            ).all()
+            partidas_grupos = listar_partidas_repo(session, campeonato_id, fase="grupos")
 
             grupos_times: Dict[str, set] = {}
             for partida in partidas_grupos:
@@ -795,19 +792,13 @@ def calcular_classificacao(session: Session, campeonato_id: int) -> dict:
 
             return {"formato": "grupos_playoffs", "grupos": resultado_grupos}
 
-        partidas = session.exec(
-            select(Partida)
-            .where(Partida.campeonato_id == campeonato_id, Partida.finalizada == True, Partida.fase == None)  # noqa: E711,E712
-            .order_by(Partida.rodada, Partida.id)
-        ).all()
+        partidas = listar_partidas_repo(session, campeonato_id, somente_temporada=True, somente_finalizadas=True, ordenar=True)
         return {"formato": "pontos_corridos", "classificacao": _calcular_tabela_pontos_corridos(times, partidas)}
 
     if campeonato.esporte == "Basquete":
         conferencias_dict = configuracao.get("conferencias", {})
 
-        partidas_temporada = session.exec(
-            select(Partida).where(Partida.campeonato_id == campeonato_id, Partida.fase == None)  # noqa: E711
-        ).all()
+        partidas_temporada = listar_partidas_repo(session, campeonato_id, somente_temporada=True)
 
         resultado_conf = {}
         for nome_conf, times_da_conf in conferencias_dict.items():
@@ -817,13 +808,7 @@ def calcular_classificacao(session: Session, campeonato_id: int) -> dict:
         return {"formato": "conferencias", "conferencias": resultado_conf}
 
     if campeonato.esporte == "NFL":
-        jogos_finalizados = session.exec(
-            select(Partida).where(
-                Partida.campeonato_id == campeonato_id,
-                Partida.fase == None,  # noqa: E711
-                Partida.finalizada == True,  # noqa: E712
-            )
-        ).all()
+        jogos_finalizados = listar_partidas_repo(session, campeonato_id, somente_temporada=True, somente_finalizadas=True)
         return nfl_service.calcular_classificacao(configuracao.get("conferencias", {}), jogos_finalizados)
 
     if campeonato.esporte == "UFC":
@@ -831,9 +816,7 @@ def calcular_classificacao(session: Session, campeonato_id: int) -> dict:
 
         # Todas as lutas finalizadas entram na tabela (normais e de cinturão): quem perde o
         # cinturão também ganha a derrota, e quem o conquista ganha a vitória.
-        todas_as_lutas = session.exec(
-            select(Partida).where(Partida.campeonato_id == campeonato_id)
-        ).all()
+        todas_as_lutas = listar_partidas_repo(session, campeonato_id)
 
         resultado_categorias = {}
         for nome_categoria, lutadores in categorias_dict.items():
@@ -851,11 +834,7 @@ def calcular_classificacao(session: Session, campeonato_id: int) -> dict:
         return {"formato": "categorias", "categorias": resultado_categorias}
 
     # esportes ainda não configuráveis - fallback antigo
-    partidas = session.exec(
-        select(Partida)
-        .where(Partida.campeonato_id == campeonato_id, Partida.finalizada == True, Partida.fase == None)  # noqa: E711,E712
-        .order_by(Partida.rodada, Partida.id)
-    ).all()
+    partidas = listar_partidas_repo(session, campeonato_id, somente_temporada=True, somente_finalizadas=True, ordenar=True)
     return {"formato": "pontos_corridos", "classificacao": _calcular_tabela_pontos_corridos(times, partidas)}
 
 
@@ -864,7 +843,7 @@ def calcular_classificacao(session: Session, campeonato_id: int) -> dict:
 # ----------------------------------------------------------------------
 
 def gerar_playoffs(session: Session, campeonato_id: int) -> List[dict]:
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     if not campeonato:
         raise HTTPException(status_code=404, detail="Campeonato não encontrado")
 
@@ -879,7 +858,7 @@ def gerar_playoffs(session: Session, campeonato_id: int) -> List[dict]:
 
 
 def avancar_fase_playoffs(session: Session, campeonato_id: int) -> dict:
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     if not campeonato:
         raise HTTPException(status_code=404, detail="Campeonato não encontrado")
 
@@ -901,14 +880,12 @@ def avancar_fase_playoffs(session: Session, campeonato_id: int) -> dict:
 # --- Futebol: grupos -> mata-mata único (cruzando grupos) ---
 
 def _gerar_playoffs_futebol(session: Session, campeonato_id: int) -> List[dict]:
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     configuracao = _obter_configuracao(campeonato)
     if configuracao.get("formato") != "grupos_playoffs":
         raise HTTPException(status_code=400, detail="Este campeonato não usa o formato de grupos + playoffs")
 
-    partidas_grupos = session.exec(
-        select(Partida).where(Partida.campeonato_id == campeonato_id, Partida.fase == "grupos")
-    ).all()
+    partidas_grupos = listar_partidas_repo(session, campeonato_id, fase="grupos")
 
     if not partidas_grupos:
         raise HTTPException(status_code=400, detail="Sorteie a fase de grupos antes de gerar os playoffs")
@@ -925,12 +902,10 @@ def _gerar_playoffs_futebol(session: Session, campeonato_id: int) -> List[dict]:
     primeiros = [classificacao[g][0]["time"] for g in nomes_grupos]
     segundos = [classificacao[g][1]["time"] for g in nomes_grupos]
 
-    playoffs_antigos = session.exec(
-        select(Partida).where(Partida.campeonato_id == campeonato_id, Partida.fase == "playoffs")
-    ).all()
+    playoffs_antigos = listar_partidas_repo(session, campeonato_id, fase="playoffs")
     for p in playoffs_antigos:
-        session.delete(p)
-    session.commit()
+        remover(session, p)
+    confirmar(session)
 
     confrontos = [(primeiros[i], segundos[(i + 1) % num_grupos]) for i in range(num_grupos)]
     etapa_inicial = _etapa_para_quantidade_partidas(len(confrontos))
@@ -943,21 +918,17 @@ def _gerar_playoffs_futebol(session: Session, campeonato_id: int) -> List[dict]:
         for casa, visitante in confrontos
     ]
 
-    session.add_all(novas_partidas)
-    session.commit()
+    adicionar_varios(session, novas_partidas)
+    confirmar(session)
     for p in novas_partidas:
-        session.refresh(p)
+        recarregar(session, p)
     return [_serializar_partida(p) for p in novas_partidas]
 
 
 # --- Genérico: um único bracket até a Final (futebol e basquete de 1 conferência) ---
 
 def _avancar_fase_playoffs_generico(session: Session, campeonato_id: int) -> dict:
-    partidas_playoffs = session.exec(
-        select(Partida)
-        .where(Partida.campeonato_id == campeonato_id, Partida.fase == "playoffs")
-        .order_by(Partida.rodada, Partida.id)
-    ).all()
+    partidas_playoffs = listar_partidas_repo(session, campeonato_id, fase="playoffs", ordenar=True)
 
     if not partidas_playoffs:
         raise HTTPException(status_code=400, detail="Gere os playoffs antes de avançar de fase")
@@ -985,10 +956,10 @@ def _avancar_fase_playoffs_generico(session: Session, campeonato_id: int) -> dic
             fase="playoffs", etapa=proxima_etapa,
         ))
 
-    session.add_all(novas_partidas)
-    session.commit()
+    adicionar_varios(session, novas_partidas)
+    confirmar(session)
     for p in novas_partidas:
-        session.refresh(p)
+        recarregar(session, p)
     return {"finalizado": False, "campeao": None, "partidas": [_serializar_partida(p) for p in novas_partidas]}
 
 
@@ -1001,12 +972,10 @@ def _gerar_playoffs_basquete(session: Session, campeonato_id: int) -> List[dict]
     if not nomes_conf:
         raise HTTPException(status_code=400, detail="Configuração de conferências inválida")
 
-    playoffs_antigos = session.exec(
-        select(Partida).where(Partida.campeonato_id == campeonato_id, Partida.fase == "playoffs")
-    ).all()
+    playoffs_antigos = listar_partidas_repo(session, campeonato_id, fase="playoffs")
     for p in playoffs_antigos:
-        session.delete(p)
-    session.commit()
+        remover(session, p)
+    confirmar(session)
 
     # Com 2 conferências, cada uma leva o top 4 pro próprio mata-mata (estilo NBA);
     # com 1 conferência só, é um único chaveamento com o top 8.
@@ -1038,19 +1007,15 @@ def _gerar_playoffs_basquete(session: Session, campeonato_id: int) -> List[dict]
                 fase="playoffs", conferencia=nome_conf, etapa=etapa,
             ))
 
-    session.add_all(novas_partidas)
-    session.commit()
+    adicionar_varios(session, novas_partidas)
+    confirmar(session)
     for p in novas_partidas:
-        session.refresh(p)
+        recarregar(session, p)
     return [_serializar_partida(p) for p in novas_partidas]
 
 
 def _avancar_fase_playoffs_basquete_conferencias(session: Session, campeonato_id: int) -> dict:
-    todas = session.exec(
-        select(Partida)
-        .where(Partida.campeonato_id == campeonato_id, Partida.fase == "playoffs")
-        .order_by(Partida.rodada, Partida.id)
-    ).all()
+    todas = listar_partidas_repo(session, campeonato_id, fase="playoffs", ordenar=True)
 
     if not todas:
         raise HTTPException(status_code=400, detail="Gere os playoffs antes de avançar de fase")
@@ -1095,10 +1060,10 @@ def _avancar_fase_playoffs_basquete_conferencias(session: Session, campeonato_id
             ))
 
     if novas_partidas:
-        session.add_all(novas_partidas)
-        session.commit()
+        adicionar_varios(session, novas_partidas)
+        confirmar(session)
         for p in novas_partidas:
-            session.refresh(p)
+            recarregar(session, p)
         return {"finalizado": False, "campeao": None, "partidas": [_serializar_partida(p) for p in novas_partidas]}
 
     if len(campeoes_conferencia) == 2:
@@ -1109,9 +1074,9 @@ def _avancar_fase_playoffs_basquete_conferencias(session: Session, campeonato_id
             time_casa=campeoes_conferencia[nome_a], time_visitante=campeoes_conferencia[nome_b],
             fase="playoffs", conferencia=None, etapa="Final",
         )
-        session.add(nova_final)
-        session.commit()
-        session.refresh(nova_final)
+        adicionar(session, nova_final)
+        confirmar(session)
+        recarregar(session, nova_final)
         return {"finalizado": False, "campeao": None, "partidas": [_serializar_partida(nova_final)]}
 
     raise HTTPException(status_code=400, detail="Estado inesperado dos playoffs")
@@ -1121,13 +1086,11 @@ def _avancar_fase_playoffs_basquete_conferencias(session: Session, campeonato_id
 
 def _gerar_playoffs_nfl(session: Session, campeonato_id: int) -> List[dict]:
     """Define os 7 classificados de cada conferência (seeds) e gera a rodada de Wild Card."""
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     configuracao = _obter_configuracao(campeonato)
     conferencias = configuracao.get("conferencias", {})
 
-    jogos_temporada = session.exec(
-        select(Partida).where(Partida.campeonato_id == campeonato_id, Partida.fase == None)  # noqa: E711
-    ).all()
+    jogos_temporada = listar_partidas_repo(session, campeonato_id, somente_temporada=True)
     if not jogos_temporada:
         raise HTTPException(status_code=400, detail="Sorteie a temporada antes de gerar os playoffs")
     if any(not j.finalizada for j in jogos_temporada):
@@ -1135,12 +1098,10 @@ def _gerar_playoffs_nfl(session: Session, campeonato_id: int) -> List[dict]:
 
     seeds = nfl_service.calcular_seeds(conferencias, jogos_temporada)
 
-    playoffs_antigos = session.exec(
-        select(Partida).where(Partida.campeonato_id == campeonato_id, Partida.fase == "playoffs")
-    ).all()
+    playoffs_antigos = listar_partidas_repo(session, campeonato_id, fase="playoffs")
     for p in playoffs_antigos:
-        session.delete(p)
-    session.commit()
+        remover(session, p)
+    confirmar(session)
 
     novas_partidas: List[Partida] = []
     for conferencia, lista_seeds in seeds.items():
@@ -1155,25 +1116,21 @@ def _gerar_playoffs_nfl(session: Session, campeonato_id: int) -> List[dict]:
     # os seeds ficam guardados: o chaveamento das próximas fases (reclassificação) depende deles
     configuracao["seeds"] = {conf: [s["time"] for s in lista] for conf, lista in seeds.items()}
     campeonato.configuracao = json.dumps(configuracao)
-    session.add(campeonato)
+    adicionar(session, campeonato)
 
-    session.add_all(novas_partidas)
-    session.commit()
+    adicionar_varios(session, novas_partidas)
+    confirmar(session)
     for p in novas_partidas:
-        session.refresh(p)
+        recarregar(session, p)
     return [_serializar_partida(p) for p in novas_partidas]
 
 
 def _avancar_fase_playoffs_nfl(session: Session, campeonato_id: int) -> dict:
-    campeonato = session.get(Campeonato, campeonato_id)
+    campeonato = obter_campeonato_por_id(session, campeonato_id)
     configuracao = _obter_configuracao(campeonato)
     seeds_por_conferencia = configuracao.get("seeds")
 
-    partidas_playoffs = session.exec(
-        select(Partida)
-        .where(Partida.campeonato_id == campeonato_id, Partida.fase == "playoffs")
-        .order_by(Partida.rodada, Partida.id)
-    ).all()
+    partidas_playoffs = listar_partidas_repo(session, campeonato_id, fase="playoffs", ordenar=True)
     if not partidas_playoffs or not seeds_por_conferencia:
         raise HTTPException(status_code=400, detail="Gere os playoffs antes de avançar de fase")
 
@@ -1220,8 +1177,8 @@ def _avancar_fase_playoffs_nfl(session: Session, campeonato_id: int) -> dict:
                     fase="playoffs", conferencia=conferencia, etapa=proxima_etapa,
                 ))
 
-    session.add_all(novas_partidas)
-    session.commit()
+    adicionar_varios(session, novas_partidas)
+    confirmar(session)
     for p in novas_partidas:
-        session.refresh(p)
+        recarregar(session, p)
     return {"finalizado": False, "campeao": None, "partidas": [_serializar_partida(p) for p in novas_partidas]}
