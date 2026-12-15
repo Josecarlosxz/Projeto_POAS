@@ -1,3 +1,4 @@
+from sqlalchemy import UniqueConstraint
 from typing import Optional
 from sqlmodel import SQLModel, Field
 from datetime import datetime, timezone
@@ -16,6 +17,14 @@ class Usuario(SQLModel, table=True):
 
     criado_em: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+class TimeFavorito(SQLModel, table=True):
+    __tablename__ = "times_favoritos"
+    __table_args__ = (UniqueConstraint("usuario_id", "time_nome"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    usuario_id: int = Field(foreign_key="usuarios.id", index=True)
+    time_nome: str
+ 
 
 class Campeonato(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)

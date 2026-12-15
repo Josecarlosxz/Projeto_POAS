@@ -12,17 +12,18 @@ export default function CampeonatosPage() {
   const [modalAberto, setModalAberto] = useState(false);
 
   const carregar = useCallback(async () => {
+    if (!usuario) {
+      setCampeonatos([]);
+      setErro(false);
+      return;
+    }
     try {
       setCampeonatos(await api("/api/campeonatos", {}, "Erro ao buscar campeonatos"));
       setErro(false);
     } catch {
       setErro(true);
     }
-  }, []);
-
-  useEffect(() => {
-    carregar();
-  }, [carregar]);
+  }, [usuario]);
 
   return (
     <>

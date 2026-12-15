@@ -1,32 +1,26 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "./api.js";
+import { useAuth } from "./AuthContext.jsx";
 
-const CHAVE = "timesFavoritos";
-
-function ler() {
-  try {
-    return JSON.parse(localStorage.getItem(CHAVE)) || [];
-  } catch {
-    return [];
-  }
-}
-
-// Favoritos ficam no localStorage (igual à versão original).
 export function useFavoritos() {
-  const [favoritos, setFavoritos] = useState(ler);
+  const { usuario } = useAuth();
+  const [favoritos, setFavoritos] = useState([]);
 
   useEffect(() => {
-    const sync = () => setFavoritos(ler());
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, []);
+    setFavoritos([]);
+    if (!usuario) return;
+    api("/api/me/times").then(setFavoritos).catch(() => setFavoritos([]));
+  }, [usuario]);
 
-  const salvar = useCallback((lista) => {
-    localStorage.setItem(CHAVE, JSON.stringify(lista));
-    setFavoritos(lista);
-  }, []);
+  const adicionar = (nome) =>
+    api("/api/me/times", { method: "POST", form: { nome } })
+      .then(setFavoritos)
+      .catch((e) => alert(e.message));
 
-  const adicionar = (nome) => favoritos.includes(nome) || salvar([...favoritos, nome]);
-  const remover = (nome) => salvar(favoritos.filter((f) => f !== nome));
+  const remover = (nome) =>
+    api(`/api/me/times?nome=${encodeURIComponent(nome)}`, { method: "DELETE" })
+      .then(setFavoritos)
+      .catch((e) => alert(e.message));
 
   return { favoritos, adicionar, remover };
 }
